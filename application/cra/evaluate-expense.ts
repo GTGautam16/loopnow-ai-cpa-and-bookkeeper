@@ -9,71 +9,85 @@ import {
 export interface EvaluateExpenseInput {
   amount: string;
   gstAmount?: string | null;
-
   vendorName?: string | null;
   receiptDate?: string | null;
   receiptNumber?: string | null;
   subtotal?: string | null;
   gstHstNumber?: string | null;
-
   receiptEvidence: boolean;
-
   expenseType: string;
-
   entityType?: "business" | "charity" | "public_institution";
   isLongHaulTruckDriver?: boolean;
 }
 
 export interface EvaluateExpenseResult {
   status: "eligible" | "partial" | "ineligible" | "review";
-
   documentation: ReturnType<typeof validateCRADocumentation>;
   gstHst: ReturnType<typeof validateGSTHSTNumber>;
   meals: ReturnType<typeof determineMealsITCEligibility>;
   itc: ReturnType<typeof calculateITC>;
-
   gifi: {
     code: string | null;
     description: string | null;
     matched: boolean;
   };
-
   reviewReasons: string[];
   ruleVersion: string;
+}
+
+function normalizeMoney(
+  value: string,
+  fieldName: string,
+): string {
+  const normalized = value.trim();
+
+  if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) {
+    throw new Error(
+      `${fieldName} must be a non-negative monetary value with up to 2 decimal places.`,
+    );
+  }
+
+  return Number(normalized) >= 0
+    ? normalized
+    : (() => {
+        throw new Error(
+          `${fieldName} must be a non-negative monetary value.`,
+        );
+      })();
 }
 
 export function evaluateExpense(
   input: EvaluateExpenseInput,
 ): EvaluateExpenseResult {
-  const amount = Number(input.amount);
+  const amount = normalizeMoney(
+    input.amount,
+    "Expense amount",
+  );
+
   const gstAmount = input.gstAmount
-    ? Number(input.gstAmount)
-    : 0;
+    ? normalizeMoney(input.gstAmount, "GST amount")
+    : "0.00";
 
-  if (!Number.isFinite(amount) || amount < 0) {
-    throw new Error("Expense amount must be a finite non-negative number.");
-  }
-
-  if (!Number.isFinite(gstAmount) || gstAmount < 0) {
-    throw new Error("GST amount must be a finite non-negative number.");
-  }
+  const subtotal = input.subtotal
+    ? normalizeMoney(input.subtotal, "Subtotal")
+    : null;
 
   const documentation = validateCRADocumentation({
-    totalAmount: amount,
+    totalAmount: Number(amount),
     vendorName: input.vendorName,
     receiptDate: input.receiptDate,
     receiptNumber: input.receiptNumber,
-    subtotal: input.subtotal
-      ? Number(input.subtotal)
-      : null,
+    subtotal: subtotal ? Number(subtotal) : null,
     taxAmount: input.gstAmount
-      ? Number(input.gstAmount)
+      ? Number(gstAmount)
       : null,
     gstHstNumber: input.gstHstNumber,
     receiptEvidence: input.receiptEvidence,
   });
 
-  const gstHst = validateGSTHSTNumber(input.gstHstNumber);
+  const gstHst = validateGSTHSTNumber(
+    input.gstHstNumber,
+  );
 
   const meals = determineMealsITCEligibility({
     entityType: input.entityType ?? "business",
@@ -81,18 +95,24 @@ export function evaluateExpense(
       input.isLongHaulTruckDriver ?? false,
   });
 
-  const gifiMatches = findGIFIByExpenseType(input.expenseType);
+  const gifiMatches = findGIFIByExpenseType(
+    input.expenseType,
+  );
+
   const gifi = gifiMatches[0] ?? null;
 
+  const normalizedExpenseType =
+    input.expenseType.trim().toLowerCase();
+
   const eligibilityPercentage =
-    input.expenseType.trim().toLowerCase() === "meals" ||
-    input.expenseType.trim().toLowerCase() ===
+    normalizedExpenseType === "meals" ||
+    normalizedExpenseType ===
       "meals and entertainment"
       ? meals.eligibilityPercentage
       : "100.00";
 
   const itc = calculateITC(
-    gstAmount.toFixed(2),
+    gstAmount,
     eligibilityPercentage,
   );
 
@@ -105,13 +125,13 @@ export function evaluateExpense(
   }
 
   if (
-  gstHst.status === "invalid_format" ||
-  gstHst.status === "malformed"
-) {
-  reviewReasons.push(
-    "GST/HST registration information requires review.",
-  );
-}
+    gstHst.status === "invalid_format" ||
+    gstHst.status === "malformed"
+  ) {
+    reviewReasons.push(
+      "GST/HST registration information requires review.",
+    );
+  }
 
   if (!gifi) {
     reviewReasons.push(

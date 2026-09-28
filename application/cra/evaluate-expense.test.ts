@@ -82,8 +82,34 @@ describe("evaluateExpense", () => {
   expect(result.gstHst.status).toBe("missing");
   expect(result.status).toBe("eligible");
   expect(result.reviewReasons).not.toContain(
-    "GST/HST registration information requires review.",
-  );
-});
+    "GST/HST registration information requires review.",);
+  });
 
+  it("keeps money values deterministic at the application boundary", () => {
+  const result = evaluateExpense({
+    amount: "100.00",
+    gstAmount: "5.00",
+    vendorName: "Test Vendor",
+    receiptDate: "2026-09-28T00:00:00.000Z",
+    receiptNumber: "TEST-100",
+    subtotal: "95.00",
+    gstHstNumber: "123456789RT0001",
+    receiptEvidence: true,
+    expenseType: "office supplies",
+  });
+
+  expect(result.itc.grossTax).toBe("5.00");
+  expect(result.itc.eligibleITC).toBe("5.00");
+  });
+
+it("rejects monetary values with more than two decimal places", () => {
+  expect(() =>
+    evaluateExpense({
+      amount: "100.001",
+      gstAmount: "5.00",
+      receiptEvidence: true,
+      expenseType: "office supplies",
+    }),
+  ).toThrow(/Expense amount/);
+  });
 });

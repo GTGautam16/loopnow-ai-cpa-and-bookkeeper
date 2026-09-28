@@ -1,4 +1,9 @@
-import { describe, expect, it } from "vitest";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/db/client";
@@ -12,6 +17,26 @@ import {
 import {
   evaluateExpenseFromDatabase,
 } from "./evaluate-expense-from-db";
+
+const createdReceiptIds: string[] = [];
+
+afterEach(async () => {
+  for (const receiptId of createdReceiptIds) {
+    await db
+      .delete(auditEvents)
+      .where(eq(auditEvents.receiptId, receiptId));
+
+    await db
+      .delete(expenses)
+      .where(eq(expenses.receiptId, receiptId));
+
+    await db
+      .delete(receipts)
+      .where(eq(receipts.id, receiptId));
+  }
+
+  createdReceiptIds.length = 0;
+});
 
 describe("evaluateExpenseFromDatabase", () => {
   it("throws when the expense does not exist", async () => {
@@ -27,190 +52,124 @@ describe("evaluateExpenseFromDatabase", () => {
       .insert(receipts)
       .values({
         receiptNumber: `TEST-${Date.now()}`,
-
-        vendorName:
-          "Test Office Supplier",
-
+        vendorName: "Test Office Supplier",
+        gstHstNumber: "123456789RT0001",
         receiptDate:
-          new Date(
-            "2026-09-28T00:00:00.000Z",
-          ),
-
+          new Date("2026-09-28T00:00:00.000Z"),
         currency: "CAD",
-
         subtotal: "95.00",
-
         gstAmount: "5.00",
-
         totalAmount: "100.00",
-
-        rawText:
-          "Test receipt evidence",
-
+        rawText: "Test receipt evidence",
         status: "processed",
       })
       .returning();
+
+    createdReceiptIds.push(receipt.id);
 
     const [expense] = await db
       .insert(expenses)
       .values({
         receiptId: receipt.id,
-
-        description:
-          "office supplies",
-
+        description: "office supplies",
         amount: "100.00",
-
         currency: "CAD",
-
         gstAmount: "5.00",
       })
       .returning();
 
     const result =
-      await evaluateExpenseFromDatabase(
-        expense.id,
+      await evaluateExpenseFromDatabase(expense.id);
+
+    expect(result.expenseId).toBe(expense.id);
+    expect(result.receiptId).toBe(receipt.id);
+
+    expect(result.result.itc.eligibleITC).toBe(
+      "5.00",
+    );
+
+    expect(result.result.gifi.code).toBe("8811");
+
+    expect(result.result.gifi.description).toBe(
+      "Office stationery and supplies",
+    );
+
+    expect(result.result.gstHst.status).toBe(
+      "valid_format",
+    );
+
+    expect(result.result.gstHst.formatValid).toBe(
+      true,
+    );
+
+    expect(
+      result.result.gstHst.externallyVerified,
+    ).toBe(false);
+
+    expect(
+      result.result.gstHst.normalizedNumber,
+    ).toBe("123456789RT0001");
+
+    const [updatedExpense] = await db
+      .select()
+      .from(expenses)
+      .where(eq(expenses.id, expense.id));
+
+    expect(updatedExpense.eligibleItcAmount).toBe(
+      "5.00",
+    );
+
+    expect(updatedExpense.gifiCodeId).not.toBeNull();
+
+    const [persistedGifi] = await db
+      .select()
+      .from(gifiCodes)
+      .where(
+        eq(
+          gifiCodes.id,
+          updatedExpense.gifiCodeId!,
+        ),
       );
 
-    /*
-     * Basic relationship checks.
-     */
-    expect(result.expenseId).toBe(
-      expense.id,
-    );
+    expect(persistedGifi.code).toBe("8811");
 
-    expect(result.receiptId).toBe(
-      receipt.id,
-    );
-
-    /*
-     * Deterministic ITC result.
-     */
-    expect(
-      result.result.itc.eligibleITC,
-    ).toBe("5.00");
-
-    /*
-     * Deterministic GIFI classification.
-     */
-    expect(
-      result.result.gifi.code,
-    ).toBe("8811");
-
-    expect(
-      result.result.gifi.description,
-    ).toBe(
+    expect(persistedGifi.description).toBe(
       "Office stationery and supplies",
     );
 
-    /*
-     * Verify the expense row was updated.
-     */
-    const [updatedExpense] =
-      await db
-        .select()
-        .from(expenses)
-        .where(
-          eq(
-            expenses.id,
-            expense.id,
-          ),
-        );
+    const auditRows = await db
+      .select()
+      .from(auditEvents)
+      .where(
+        eq(auditEvents.receiptId, receipt.id),
+      );
 
-    expect(
-      updatedExpense.eligibleItcAmount,
-    ).toBe("5.00");
+    expect(auditRows.length).toBeGreaterThan(0);
 
-    /*
-     * Verify the GIFI foreign key was persisted.
-     */
-    expect(
-      updatedExpense.gifiCodeId,
-    ).not.toBeNull();
+    const audit = auditRows.at(-1);
 
-    /*
-     * Verify the foreign key points to
-     * the expected persisted GIFI record.
-     */
-    const [persistedGifi] =
-      await db
-        .select()
-        .from(gifiCodes)
-        .where(
-          eq(
-            gifiCodes.id,
-            updatedExpense.gifiCodeId!,
-          ),
-        );
-
-    expect(
-      persistedGifi.code,
-    ).toBe("8811");
-
-    expect(
-      persistedGifi.description,
-    ).toBe(
-      "Office stationery and supplies",
-    );
-
-    /*
-     * Verify an audit event was created.
-     */
-    const auditRows =
-      await db
-        .select()
-        .from(auditEvents)
-        .where(
-          eq(
-            auditEvents.receiptId,
-            receipt.id,
-          ),
-        );
-
-    expect(
-      auditRows.length,
-    ).toBeGreaterThan(0);
-
-    const audit =
-      auditRows.at(-1);
-
-    expect(
-      audit?.action,
-    ).toBe(
+    expect(audit?.action).toBe(
       "CRA_EXPENSE_EVALUATION",
     );
 
-    expect(
-      audit?.status,
-    ).toBe("eligible");
+    expect(audit?.status).toBe("eligible");
 
-    expect(
-      audit?.ruleVersion,
-    ).toBe(
+    expect(audit?.ruleVersion).toBe(
       "2026.09.1",
     );
 
-    /*
-     * Verify GIFI information was also
-     * captured in the audit metadata.
-     */
-    const metadata =
-      audit?.metadata as
-        | {
-            gifiCode?: string;
-            persistedGifiCodeId?: string;
-          }
-        | null
-        | undefined;
+    const metadata = audit?.metadata as
+      | {
+          gifiCode?: string;
+          persistedGifiCodeId?: string;
+        }
+      | null
+      | undefined;
 
-    expect(
-      metadata?.gifiCode,
-    ).toBe("8811");
+    expect(metadata?.gifiCode).toBe("8811");
 
     expect(
       metadata?.persistedGifiCodeId,
-    ).toBe(
-      updatedExpense.gifiCodeId,
-    );
+    ).toBe(updatedExpense.gifiCodeId);
   });
 });

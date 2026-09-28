@@ -71,7 +71,6 @@ export interface GIFICode {
   category: string;
   parentCategory: string;
   applicableExpenseTypes: string[];
-  confidence: number;
   source: ComplianceSource;
 }
 

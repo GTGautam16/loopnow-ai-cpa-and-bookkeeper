@@ -56,9 +56,9 @@ export interface GSTHSTValidationResult {
 }
 
 export interface ITCCalculationResult {
-  grossTax: number;
-  eligibilityPercentage: number;
-  eligibleITC: number;
+  grossTax: string;
+  eligibilityPercentage: string;
+  eligibleITC: string;
   reasonCode: string;
   status: ComplianceStatus;
   explanation: string;

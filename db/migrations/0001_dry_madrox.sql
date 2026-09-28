@@ -1,0 +1,1 @@
+ALTER TABLE "receipts" ADD COLUMN "gst_hst_number" text;

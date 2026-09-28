@@ -50,6 +50,7 @@ export const receipts = pgTable("receipts", {
   receiptNumber: text("receipt_number").notNull().unique(),
 
   vendorName: text("vendor_name"),
+  gstHstNumber: text("gst_hst_number"),
   receiptDate: timestamp("receipt_date", { withTimezone: true }),
   currency: text("currency").notNull().default("CAD"),
 

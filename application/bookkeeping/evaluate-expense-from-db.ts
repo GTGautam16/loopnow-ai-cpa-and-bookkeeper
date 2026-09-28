@@ -53,8 +53,7 @@ export async function evaluateExpenseFromDatabase(
     receiptNumber: row.receipt.receiptNumber,
     subtotal: row.receipt.subtotal,
 
-    gstHstNumber: null,
-
+    gstHstNumber: row.receipt.gstHstNumber,
     receiptEvidence: Boolean(
       row.receipt.imageUrl || row.receipt.rawText,
     ),

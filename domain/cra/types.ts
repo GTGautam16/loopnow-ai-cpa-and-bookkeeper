@@ -74,3 +74,21 @@ export interface GIFICode {
   confidence: number;
   source: ComplianceSource;
 }
+
+export type MealsEntityType =
+  | "business"
+  | "charity"
+  | "public_institution";
+
+export type MealsEligibilityReason =
+  | "STANDARD_MEALS_ENTERTAINMENT"
+  | "CHARITY_OR_PUBLIC_INSTITUTION"
+  | "LONG_HAUL_TRUCK_DRIVER";
+
+export interface MealsEligibilityResult {
+  eligible: boolean;
+  eligibilityPercentage: string;
+  reasonCode: MealsEligibilityReason;
+  explanation: string;
+  ruleVersion: string;
+}

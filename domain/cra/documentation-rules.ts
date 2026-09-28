@@ -2,7 +2,7 @@ import type {
   DocumentationResult,
   DocumentationTier,
 } from "./types";
-import { CRA_SOURCES } from "./index";
+import { CRA_SOURCES } from "./sources";
 
 export interface DocumentationInput {
   totalAmount: number;
@@ -13,6 +13,7 @@ export interface DocumentationInput {
   taxAmount?: number | null;
   gstHstNumber?: string | null;
   description?: string | null;
+  receiptEvidence?: boolean;
 }
 
 interface DocumentationRequirement {
@@ -163,7 +164,7 @@ function requirementSatisfied(
   input: DocumentationInput,
 ): boolean {
   if (requirement.key === "receiptEvidence") {
-    return true;
+    return input.receiptEvidence === true;
   }
 
   return hasValue(input[requirement.key as keyof DocumentationInput]);
@@ -209,11 +210,6 @@ export function validateCRADocumentation(
         requirement.required && !requirementSatisfied(requirement, input),
     )
     .map((requirement) => requirement.label);
-
-    const Status =
-        missingInformation.length === 0
-            ? "satisfied"
-            : "insufficient";
 
     const status =
         missingInformation.length === 0

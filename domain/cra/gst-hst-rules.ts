@@ -31,18 +31,18 @@ export function validateGSTHSTNumber(
       explanation:
         "GST/HST account number does not match the expected CRA program-account structure.",
       ruleVersion: GST_HST_RULE_VERSION,
-      };
+    };
   }
 
-    return {
-        status: "unknown",
-        normalizedNumber,
-        formatValid: true,
-        externallyVerified: false,
-        explanation:
-            "GST/HST account number matches the expected CRA format, but registration status has not been externally verified.",
-        ruleVersion: GST_HST_RULE_VERSION,
-        verificationMessage:
-            "External CRA registry verification is required to confirm registration.",
+  return {
+    status: "valid_format",
+    normalizedNumber,
+    formatValid: true,
+    externallyVerified: false,
+    explanation:
+      "GST/HST account number matches the expected CRA format. Registration status has not been externally verified.",
+    ruleVersion: GST_HST_RULE_VERSION,
+    verificationMessage:
+      "External CRA registry verification is required to confirm registration.",
   };
 }

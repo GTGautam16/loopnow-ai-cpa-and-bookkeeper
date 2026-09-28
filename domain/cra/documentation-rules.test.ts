@@ -43,9 +43,9 @@ describe("CRA Documentation Rules", () => {
     });
 
     it("rejects Infinity", () => {
-      expect(() => determineDocumentationTier(Number.POSITIVE_INFINITY)).toThrow(
-        "totalAmount must be a finite non-negative number",
-      );
+      expect(() =>
+        determineDocumentationTier(Number.POSITIVE_INFINITY),
+      ).toThrow("totalAmount must be a finite non-negative number");
     });
   });
 
@@ -53,6 +53,7 @@ describe("CRA Documentation Rules", () => {
     it("marks complete Tier 1 documentation as eligible", () => {
       const result = validateCRADocumentation({
         totalAmount: 29.99,
+        receiptEvidence: true,
       });
 
       expect(result.tier).toBe(1);
@@ -80,6 +81,9 @@ describe("CRA Documentation Rules", () => {
         "Subtotal or amount before tax",
       );
       expect(result.missingInformation).toContain("GST/HST amount");
+      expect(result.missingInformation).toContain(
+        "Evidence sufficient to determine the ITC amount",
+      );
     });
 
     it("marks complete Tier 2 documentation as eligible", () => {
@@ -90,6 +94,7 @@ describe("CRA Documentation Rules", () => {
         receiptNumber: "INV-1001",
         subtotal: 90,
         taxAmount: 10,
+        receiptEvidence: true,
       });
 
       expect(result.tier).toBe(2);
@@ -105,6 +110,7 @@ describe("CRA Documentation Rules", () => {
         receiptNumber: "INV-150",
         subtotal: 135,
         taxAmount: 15,
+        receiptEvidence: true,
       });
 
       expect(result.tier).toBe(3);
@@ -124,6 +130,7 @@ describe("CRA Documentation Rules", () => {
         subtotal: 135,
         taxAmount: 15,
         gstHstNumber: "123456789RT0001",
+        receiptEvidence: true,
       });
 
       expect(result.tier).toBe(3);
@@ -139,6 +146,7 @@ describe("CRA Documentation Rules", () => {
         receiptNumber: "INV-100",
         subtotal: 90,
         taxAmount: 10,
+        receiptEvidence: true,
       });
 
       expect(result.status).toBe("review");

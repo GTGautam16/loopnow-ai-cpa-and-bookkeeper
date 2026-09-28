@@ -19,7 +19,7 @@ describe("GST/HST Number Validation", () => {
   it("normalizes spaces and lowercase letters", () => {
     const result = validateGSTHSTNumber("123 456 789 rt 0001");
 
-    expect(result.status).toBe("unknown");
+    expect(result.status).toBe("valid_format");
     expect(result.normalizedNumber).toBe("123456789RT0001");
     expect(result.formatValid).toBe(true);
     expect(result.externallyVerified).toBe(false);
@@ -28,7 +28,7 @@ describe("GST/HST Number Validation", () => {
   it("accepts the standard GST/HST structure", () => {
     const result = validateGSTHSTNumber("123456789RT0001");
 
-    expect(result.status).toBe("unknown");
+    expect(result.status).toBe("valid_format");
     expect(result.formatValid).toBe(true);
     expect(result.externallyVerified).toBe(false);
   });
@@ -36,7 +36,7 @@ describe("GST/HST Number Validation", () => {
   it("accepts the simplified GST/HST RT9999 structure", () => {
     const result = validateGSTHSTNumber("123456789RT9999");
 
-    expect(result.status).toBe("unknown");
+    expect(result.status).toBe("valid_format");
     expect(result.formatValid).toBe(true);
     expect(result.externallyVerified).toBe(false);
   });
@@ -65,6 +65,6 @@ describe("GST/HST Number Validation", () => {
 
     expect(result.formatValid).toBe(true);
     expect(result.externallyVerified).toBe(false);
-    expect(result.status).toBe("unknown");
+    expect(result.status).toBe("valid_format");
   });
 });

@@ -52,6 +52,7 @@ export interface GSTHSTValidationResult {
   externallyVerified: boolean;
   explanation: string;
   ruleVersion: string;
+  verificationMessage?: string;
 }
 
 export interface ITCCalculationResult {

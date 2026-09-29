@@ -44,6 +44,103 @@ export interface Agent {
   run(input: string, context?: AgentContext): Promise<AgentRunResult>;
 }
 
+function syncAgentResultsToAppState(
+  appStateManager: AppStateManager,
+  toolResults: unknown[],
+) {
+  const receipt = toolResults.find(
+    (toolResult) =>
+      toolResult &&
+      typeof toolResult === "object" &&
+      "receiptNumber" in toolResult &&
+      "totalAmount" in toolResult &&
+      "gstAmount" in toolResult,
+  );
+
+  const expense = toolResults.find(
+    (toolResult) =>
+      toolResult &&
+      typeof toolResult === "object" &&
+      "receiptId" in toolResult &&
+      "classificationConfidence" in toolResult &&
+      "eligibleItcAmount" in toolResult,
+  );
+
+  const gifi = toolResults.find(
+    (toolResult) =>
+      toolResult &&
+      typeof toolResult === "object" &&
+      "code" in toolResult &&
+      "description" in toolResult &&
+      "category" in toolResult,
+  );
+
+  const compliance = toolResults.find(
+    (toolResult) =>
+      toolResult &&
+      typeof toolResult === "object" &&
+      "documentation" in toolResult &&
+      "gstHstValidation" in toolResult &&
+      "itcCalculation" in toolResult,
+  );
+
+  appStateManager.updateState((state) => ({
+    ...state,
+    currentAnalysis: {
+      ...(state.currentAnalysis ?? {
+        receipt: null,
+        expense: null,
+        documentation: null,
+        gstHstValidation: null,
+        itcCalculation: null,
+        mealsEligibility: null,
+        gifi: null,
+        complianceStatus: null,
+        explanation: null,
+      }),
+      receipt: receipt ?? state.currentAnalysis?.receipt ?? null,
+      expense: expense ?? state.currentAnalysis?.expense ?? null,
+      documentation:
+        compliance && typeof compliance === "object"
+          ? "documentation" in compliance
+            ? compliance.documentation
+            : state.currentAnalysis?.documentation ?? null
+          : state.currentAnalysis?.documentation ?? null,
+      gstHstValidation:
+        compliance && typeof compliance === "object"
+          ? "gstHstValidation" in compliance
+            ? compliance.gstHstValidation
+            : state.currentAnalysis?.gstHstValidation ?? null
+          : state.currentAnalysis?.gstHstValidation ?? null,
+      itcCalculation:
+        compliance && typeof compliance === "object"
+          ? "itcCalculation" in compliance
+            ? compliance.itcCalculation
+            : state.currentAnalysis?.itcCalculation ?? null
+          : state.currentAnalysis?.itcCalculation ?? null,
+      mealsEligibility:
+        compliance && typeof compliance === "object"
+          ? "mealsEligibility" in compliance
+            ? compliance.mealsEligibility ?? null
+            : state.currentAnalysis?.mealsEligibility ?? null
+          : state.currentAnalysis?.mealsEligibility ?? null,
+      gifi: gifi ?? state.currentAnalysis?.gifi ?? null,
+      complianceStatus:
+        compliance && typeof compliance === "object"
+          ? "status" in compliance
+            ? String(compliance.status)
+            : state.currentAnalysis?.complianceStatus ?? null
+          : state.currentAnalysis?.complianceStatus ?? null,
+      explanation:
+        compliance && typeof compliance === "object"
+          ? "explanation" in compliance
+            ? String(compliance.explanation)
+            : state.currentAnalysis?.explanation ?? null
+          : state.currentAnalysis?.explanation ?? null,
+    },
+  }));
+}
+
 export function createAgent(config: ModelConfig): Agent {
   return {
     config,
@@ -52,6 +149,8 @@ export function createAgent(config: ModelConfig): Agent {
     async run(input: string, context?: AgentContext) {
       const appStateManager =
         context?.appStateManager ?? new AppStateManager(context?.appState);
+
+      let runId: string | undefined;
 
       if (context?.receiptId) {
         appStateManager.updateState((state) => ({
@@ -82,6 +181,8 @@ export function createAgent(config: ModelConfig): Agent {
           receiptId: selectedReceiptId,
           model: config.model,
         });
+
+        runId = run.id;
 
         // 4. Validate
         appStateManager.updateState((state) =>
@@ -226,7 +327,6 @@ export function createAgent(config: ModelConfig): Agent {
               throw new Error(verificationError);
             }
 
-            // Use the verified retry result as the final result.
             result = retryResult;
             verification = retryVerification;
             complianceToolResult = retryComplianceToolResult;
@@ -243,6 +343,12 @@ export function createAgent(config: ModelConfig): Agent {
             throw new Error(verificationError);
           }
         }
+
+        // 10.10.1 Sync verified agent results into application state
+        syncAgentResultsToAppState(
+          appStateManager,
+          result.toolResults,
+        );
 
         const finalResult = {
           text: result.text,
@@ -275,6 +381,10 @@ export function createAgent(config: ModelConfig): Agent {
           error instanceof Error
             ? error.message
             : "Unknown agent execution error.";
+
+        if (runId) {
+          await failAgentRun(runId, message);
+        }
 
         appStateManager.updateState((state) => ({
           ...state,

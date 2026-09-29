@@ -1,41 +1,264 @@
 "use client";
 
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { initialExecutions, initialReceipts } from "./mock-data";
-import { LoopnowContext, analysisFor } from "./context";
+import { LoopnowContext } from "./context";
 import type { Receipt, ToolExecution } from "./types";
 
-function processedReceipt(receipt: Receipt): Receipt {
-  const analysis = analysisFor(receipt);
+interface ApiReceipt {
+  id: string;
+  receiptNumber: string;
+  vendorName: string | null;
+  gstHstNumber: string | null;
+  receiptDate: string | null;
+  currency: string;
+  subtotal: string | null;
+  gstAmount: string | null;
+  pstAmount: string | null;
+  totalAmount: string | null;
+  status: string;
+}
 
-  const classification =
-    receipt.kind === "deposit"
-      ? {
-          category: "Cash / Deposit",
-          gifi: { code: "1060", label: "Cash" },
-        }
-      : receipt.id === "receipt_002"
-        ? {
-            category: "Meals & Entertainment",
-            gifi: { code: "8523", label: "Meals and entertainment" },
-          }
-        : receipt.id === "receipt_001"
-          ? {
-              category: "Office Expenses / Supplies",
-              gifi: { code: "8810", label: "Office stationery" },
-            }
-          : {
-              category: receipt.category,
-              gifi: receipt.gifi,
-            };
+function apiReceiptToReceipt(receipt: ApiReceipt): Receipt {
+  const subtotal = Number(receipt.subtotal ?? 0);
+  const gst = Number(receipt.gstAmount ?? 0);
+  const pst = Number(receipt.pstAmount ?? 0);
+  const total = Number(receipt.totalAmount ?? 0);
+
+  const status: Receipt["status"] =
+    receipt.status === "pending"
+      ? "pending"
+      : receipt.status === "processing"
+        ? "processing"
+        : receipt.status === "review"
+          ? "review"
+          : receipt.status === "failed"
+            ? "error"
+            : "processed";
+
+  return {
+    id: receipt.id,
+    receiptNumber: receipt.receiptNumber,
+    vendor: receipt.vendorName ?? "Unknown vendor",
+    description: "Business expense",
+    date: receipt.receiptDate
+      ? new Date(receipt.receiptDate).toLocaleDateString("en-CA")
+      : "Unknown date",
+    subtotal,
+    tax: gst + pst,
+    total,
+    category: "Unknown",
+    gifi: {
+      code: "—",
+      label: "Unmapped",
+    },
+    status,
+    kind: "expense",
+    gstNumber: receipt.gstHstNumber ?? undefined,
+    commercialUse: 100,
+    receiptAvailable: true,
+  };
+}
+
+interface AgentResult {
+  text: string;
+  toolResults: unknown[];
+}
+
+interface ExpenseResult {
+  id: string;
+  receiptId: string;
+  description: string;
+  amount: string;
+  currency: string;
+  gifiCode: string | null;
+  gifiDescription: string | null;
+  gstAmount: string | null;
+  eligibleItcAmount: string | null;
+  classificationConfidence: string | null;
+  classificationReason: string | null;
+}
+
+interface GifiResult {
+  code: string;
+  description: string;
+  category: string;
+}
+
+interface ComplianceResult {
+  status: string;
+  explanation: string;
+  documentation: {
+    status: string;
+    explanation: string;
+  };
+  gstHstValidation: {
+    status: string;
+    explanation: string;
+  };
+  itcCalculation: {
+    eligibleITC: string;
+    explanation: string;
+  };
+  mealsEligibility?: {
+    eligible: boolean;
+    eligibilityPercentage: string;
+    explanation: string;
+  };
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function findExpenseResult(
+  toolResults: unknown[],
+): ExpenseResult | undefined {
+  const result = toolResults.find(
+    (toolResult): toolResult is ExpenseResult =>
+      isObject(toolResult) &&
+      typeof toolResult.receiptId === "string" &&
+      typeof toolResult.description === "string" &&
+      "eligibleItcAmount" in toolResult,
+  );
+
+  return result;
+}
+
+function findGifiResult(
+  toolResults: unknown[],
+): GifiResult | undefined {
+  const result = toolResults.find(
+    (toolResult): toolResult is GifiResult =>
+      isObject(toolResult) &&
+      typeof toolResult.code === "string" &&
+      typeof toolResult.description === "string" &&
+      typeof toolResult.category === "string",
+  );
+
+  return result;
+}
+
+function findComplianceResult(
+  toolResults: unknown[],
+): ComplianceResult | undefined {
+  const result = toolResults.find(
+    (toolResult): toolResult is ComplianceResult =>
+      isObject(toolResult) &&
+      typeof toolResult.status === "string" &&
+      typeof toolResult.explanation === "string" &&
+      "documentation" in toolResult &&
+      "gstHstValidation" in toolResult &&
+      "itcCalculation" in toolResult,
+  );
+
+  return result;
+}
+
+function documentationStatus(status: string) {
+  if (status === "eligible") {
+    return "Sufficient" as const;
+  }
+
+  if (
+    status === "partial" ||
+    status === "review" ||
+    status === "ineligible"
+  ) {
+    return "Review Required" as const;
+  }
+
+  return "Review Required" as const;
+}
+
+function gstStatus(status: string) {
+  if (status === "missing") {
+    return "Missing registration number" as const;
+  }
+
+  if (
+    status === "valid_format"
+  ) {
+    return "Validated" as const;
+  }
+
+  return "Security hold" as const;
+}
+
+function buildReceiptFromAgentResult(
+  receipt: Receipt,
+  result: AgentResult,
+): Receipt {
+  const expense = findExpenseResult(result.toolResults);
+  const gifi = findGifiResult(result.toolResults);
+  const compliance = findComplianceResult(result.toolResults);
+
+  const eligibleItc = Number(
+    compliance?.itcCalculation.eligibleITC ??
+      expense?.eligibleItcAmount ??
+      0,
+  );
+
+  const analysis = compliance
+    ? {
+        documentation: documentationStatus(
+          compliance.documentation.status,
+        ),
+        gstStatus: gstStatus(
+          compliance.gstHstValidation.status,
+        ),
+        eligibleItc,
+        confidence: expense?.classificationConfidence
+          ? Number(expense.classificationConfidence)
+          : 0,
+        reason:
+          expense?.classificationReason ??
+          compliance.explanation,
+        source: `CRA rules · ${expense?.gifiCode ?? "compliance evaluation"}`,
+        reviewRequired:
+          compliance.status === "review" ||
+          compliance.status === "partial" ||
+          compliance.status === "ineligible",
+      }
+    : undefined;
+
+  const category =
+    gifi?.category ??
+    expense?.gifiDescription ??
+    receipt.category;
+
+  const gifiCode =
+    gifi?.code ??
+    expense?.gifiCode ??
+    receipt.gifi.code;
+
+  const gifiLabel =
+    gifi?.description ??
+    expense?.gifiDescription ??
+    receipt.gifi.label;
 
   return {
     ...receipt,
-    ...classification,
-    analysis,
-    status: analysis.reviewRequired ? "review" : "processed",
+    description:
+      expense?.description ??
+      receipt.description,
+    category,
+    gifi: {
+      code: gifiCode,
+      label: gifiLabel,
+    },
+    status: analysis?.reviewRequired
+      ? "review"
+      : "processed",
     lastProcessed: "Just now",
     approval: "pending",
+    analysis,
   };
 }
 
@@ -44,28 +267,82 @@ export function LoopnowProvider({
 }: {
   children: ReactNode;
 }) {
-  const [receipts, setReceipts] = useState<Receipt[]>(initialReceipts);
-  const [selectedReceiptId, setSelectedReceiptId] = useState("receipt_003");
+  const [receipts, setReceipts] =
+    useState<Receipt[]>(initialReceipts);
+
+  const [selectedReceiptId, setSelectedReceiptId] =
+    useState("receipt_003");
+
   const [executions, setExecutions] =
     useState<ToolExecution[]>(initialExecutions);
+
   const [processing, setProcessing] = useState(false);
+
   const [detailsOpen, setDetailsOpen] = useState(false);
 
-  const selectedReceipt =
-    receipts.find((receipt) => receipt.id === selectedReceiptId) ??
-    receipts[0] ??
-    null;
+  useEffect(() => {
+    let cancelled = false;
 
-  const startProcessing = useCallback(() => {
-    if (processing) return;
+    async function loadReceipts() {
+      try {
+        const response = await fetch("/api/receipts");
+
+        if (!response.ok) {
+          throw new Error("Failed to load receipts.");
+        }
+
+        const data: ApiReceipt[] = await response.json();
+
+        if (cancelled) return;
+
+        const loadedReceipts = data.map(apiReceiptToReceipt);
+
+        setReceipts(loadedReceipts);
+
+        if (loadedReceipts.length > 0) {
+          setSelectedReceiptId((currentId) => {
+            const exists = loadedReceipts.some(
+              (receipt) => receipt.id === currentId,
+            );
+
+            return exists
+              ? currentId
+              : loadedReceipts[0].id;
+          });
+        }
+      } catch (error) {
+        console.error(
+          "Failed to load receipts:",
+          error,
+        );
+      }
+    }
+
+    loadReceipts();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const selectedReceipt =
+    receipts.find(
+      (receipt) => receipt.id === selectedReceiptId,
+    ) ?? receipts[0];
+
+  const startProcessing = useCallback(async () => {
+    if (processing || !selectedReceiptId) return;
 
     setProcessing(true);
 
     setReceipts((current) =>
       current.map((receipt) => {
-        if (receipt.id !== selectedReceiptId) return receipt;
+        if (receipt.id !== selectedReceiptId) {
+          return receipt;
+        }
 
-        const { analysis: _analysis, ...withoutAnalysis } = receipt;
+        const { analysis: _analysis, ...withoutAnalysis } =
+          receipt;
 
         return {
           ...withoutAnalysis,
@@ -77,56 +354,127 @@ export function LoopnowProvider({
     setExecutions(
       initialExecutions.map((step) => ({
         ...step,
+        status: "pending",
       })),
     );
 
-    initialExecutions.forEach((_, index) => {
-      window.setTimeout(() => {
-        setExecutions((current) =>
-          current.map((step, stepIndex) => ({
-            ...step,
-            status:
-              stepIndex < index
-                ? "completed"
-                : stepIndex === index
-                  ? "active"
-                  : "pending",
-            timestamp:
-              stepIndex <= index
-                ? new Date().toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })
-                : step.timestamp,
-          })),
+    try {
+      setExecutions((current) =>
+        current.map((step, index) => ({
+          ...step,
+          status:
+            index === 0 ? "active" : "pending",
+          timestamp:
+            index === 0
+              ? new Date().toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })
+              : step.timestamp,
+        })),
+      );
+
+      const response = await fetch("/api/agent", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          receiptId: selectedReceiptId,
+        }),
+      });
+
+      const result: AgentResult = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          "text" in result && typeof result.text === "string"
+            ? result.text
+            : "Agent execution failed.",
         );
+      }
 
-        if (index === initialExecutions.length - 1) {
-          window.setTimeout(() => {
-            setReceipts((current) =>
-              current.map((receipt) =>
-                receipt.id === selectedReceiptId
-                  ? processedReceipt(receipt)
-                  : receipt,
-              ),
-            );
+      setExecutions((current) =>
+        current.map((step) => ({
+          ...step,
+          status: "completed",
+          timestamp: new Date().toLocaleTimeString(
+            [],
+            {
+              hour: "2-digit",
+              minute: "2-digit",
+            },
+          ),
+        })),
+      );
 
-            setProcessing(false);
-          }, 240);
-        }
-      }, index * 620);
-    });
+      setReceipts((current) =>
+        current.map((receipt) =>
+          receipt.id === selectedReceiptId
+            ? buildReceiptFromAgentResult(
+                receipt,
+                result,
+              )
+            : receipt,
+        ),
+      );
+    } catch (error) {
+      console.error(
+        "Agent processing failed:",
+        error,
+      );
+
+      setExecutions((current) =>
+        current.map((step, index) => ({
+          ...step,
+          status:
+            index === 0 ? "error" : "pending",
+          timestamp:
+            index === 0
+              ? new Date().toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })
+              : step.timestamp,
+        })),
+      );
+
+      setReceipts((current) =>
+        current.map((receipt) =>
+          receipt.id === selectedReceiptId
+            ? {
+                ...receipt,
+                status: "error",
+                flagged:
+                  error instanceof Error
+                    ? error.message
+                    : "Agent processing failed.",
+              }
+            : receipt,
+        ),
+      );
+    } finally {
+      setProcessing(false);
+    }
   }, [processing, selectedReceiptId]);
 
   const decideReceipt = useCallback(
-    (decision: "approved" | "edited" | "rejected") => {
+    (
+      decision:
+        | "approved"
+        | "edited"
+        | "rejected",
+    ) => {
       setReceipts((current) =>
         current.map((receipt) =>
           receipt.id === selectedReceiptId
             ? {
                 ...receipt,
                 approval: decision,
-                status: decision === "rejected" ? "error" : "processed",
+                status:
+                  decision === "rejected"
+                    ? "error"
+                    : "processed",
               }
             : receipt,
         ),
@@ -159,6 +507,10 @@ export function LoopnowProvider({
       decideReceipt,
     ],
   );
+
+  if (!selectedReceipt) {
+    return null;
+  }
 
   return (
     <LoopnowContext.Provider value={value}>

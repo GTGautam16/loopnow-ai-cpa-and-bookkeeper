@@ -58,7 +58,7 @@ export interface ExpenseToolResult {
   classificationReason: string | null;
 }
 
-export interface GIFICodeToolResult extends GIFICode {}
+export type GIFICodeToolResult = GIFICode;
 
 export interface ExpenseComplianceToolResult {
   status: ComplianceStatus;

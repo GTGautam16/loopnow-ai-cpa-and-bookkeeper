@@ -8,6 +8,11 @@ import {
   runWithToolExecutionContext,
 } from "./tools/agent-tools";
 
+import type { AppState } from "@/application/state/app-state";
+import { AppStateManager } from "@/application/state/app-state-manager";
+import { updateProcessingStage } from "@/application/state/processing-state";
+import { syncAppStateFromPersistence } from "@/application/state/sync-app-state";
+
 import {
   createAgentRun,
   completeAgentRun,
@@ -17,6 +22,8 @@ import {
 export interface AgentContext {
   receiptId?: string;
   agentRunId?: string;
+  appState?: AppState;
+  appStateManager?: AppStateManager;
 }
 
 export interface AgentRunResult {
@@ -48,20 +55,67 @@ export function createAgent(
       input: string,
       context?: AgentContext,
     ) {
-      const run = await createAgentRun({
-        receiptId: context?.receiptId,
-        model: config.model,
-      });
+      const appStateManager =
+        context?.appStateManager ??
+        new AppStateManager(
+          context?.appState,
+        );
 
       try {
-        const contextPrompt = context?.receiptId
-          ? `Current receipt ID: ${context.receiptId}\n\n`
+        // 1. Read current shared state
+        appStateManager.updateState(
+          (state) =>
+            updateProcessingStage(
+              state,
+              "reading",
+              "Reading current application state.",
+            ),
+        );
+
+        // 2. Synchronize selected receipt from persistence
+        await syncAppStateFromPersistence(
+          appStateManager,
+        );
+
+        const selectedReceiptId =
+          appStateManager.getState().selectedReceiptId ??
+          context?.receiptId;
+
+        // 3. Create persistent agent run
+        const run = await createAgentRun({
+          receiptId: selectedReceiptId,
+          model: config.model,
+        });
+
+        // 4. Validate
+        appStateManager.updateState(
+          (state) =>
+            updateProcessingStage(
+              state,
+              "validating",
+              "Validating receipt and available information.",
+            ),
+        );
+
+        const contextPrompt = selectedReceiptId
+          ? `Current selected receipt ID: ${selectedReceiptId}\n\n`
           : "";
+
+        // 5. Categorize
+        appStateManager.updateState(
+          (state) =>
+            updateProcessingStage(
+              state,
+              "categorizing",
+              "Analyzing and categorizing the expense.",
+            ),
+        );
 
         const result =
           await runWithToolExecutionContext(
             {
               agentRunId: run.id,
+              appStateManager,
             },
             () =>
               generateText({
@@ -76,6 +130,26 @@ export function createAgent(
               }),
           );
 
+        // 6. Calculate
+        appStateManager.updateState(
+          (state) =>
+            updateProcessingStage(
+              state,
+              "calculating",
+              "Calculating applicable tax and ITC amounts.",
+            ),
+        );
+
+        // 7. Map GIFI
+        appStateManager.updateState(
+          (state) =>
+            updateProcessingStage(
+              state,
+              "mapping",
+              "Mapping the expense to the appropriate GIFI code.",
+            ),
+        );
+
         const finalResult = {
           text: result.text,
           usage: result.usage,
@@ -88,6 +162,16 @@ export function createAgent(
           finalResult,
         );
 
+        // 8. Complete
+        appStateManager.updateState(
+          (state) =>
+            updateProcessingStage(
+              state,
+              "complete",
+              "Agent processing completed.",
+            ),
+        );
+
         return {
           agentRunId: run.id,
           ...finalResult,
@@ -98,9 +182,14 @@ export function createAgent(
             ? error.message
             : "Unknown agent execution error.";
 
-        await failAgentRun(
-          run.id,
-          message,
+        appStateManager.updateState(
+          (state) => ({
+            ...state,
+            processingStatus: {
+              stage: "error",
+              error: message,
+            },
+          }),
         );
 
         throw error;

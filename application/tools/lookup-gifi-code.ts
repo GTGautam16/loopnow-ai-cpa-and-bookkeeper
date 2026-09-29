@@ -1,7 +1,7 @@
-import { or, ilike, eq } from "drizzle-orm";
-
-import { db } from "@/db/client";
-import { gifiCodes } from "@/db/schema";
+import {
+  findGIFIByCode,
+  findGIFIByExpenseType,
+} from "@/domain/cra";
 
 import {
   lookupGifiCodeInputSchema,
@@ -16,28 +16,35 @@ export async function lookupGifiCode(
   const parsedInput =
     lookupGifiCodeInputSchema.parse(input);
 
-  const search = `%${parsedInput.query.trim()}%`;
+  const query = parsedInput.query.trim();
 
-  const rows = await db
-    .select({
-      code: gifiCodes.code,
-      description: gifiCodes.description,
-      category: gifiCodes.category,
-      active: gifiCodes.active,
-    })
-    .from(gifiCodes)
-    .where(
-      or(
-        ilike(gifiCodes.code, search),
-        ilike(gifiCodes.description, search),
-        ilike(gifiCodes.category, search),
-      ),
-    )
-    .limit(10);
+  // First try an exact GIFI code lookup.
+  const exactCode = /^\d+$/.test(query)
+    ? findGIFIByCode(query)
+    : null;
 
-  const result = {
-    matches: rows,
-  };
+  if (exactCode) {
+    return lookupGifiCodeOutputSchema.parse(
+      exactCode,
+    );
+  }
 
-  return lookupGifiCodeOutputSchema.parse(result);
+  // Then use the controlled deterministic expense-type catalogue.
+  const matches = findGIFIByExpenseType(query);
+
+  if (matches.length === 0) {
+    throw new Error(
+      `No GIFI mapping was found for "${query}". Review is required.`,
+    );
+  }
+
+  if (matches.length > 1) {
+    throw new Error(
+      `Multiple GIFI mappings were found for "${query}". Review is required.`,
+    );
+  }
+
+  return lookupGifiCodeOutputSchema.parse(
+    matches[0],
+  );
 }

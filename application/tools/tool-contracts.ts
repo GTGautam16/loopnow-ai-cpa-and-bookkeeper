@@ -51,6 +51,14 @@ export const getExpenseOutputSchema = z.object({
   classificationReason: z.string().nullable(),
 });
 
+export const getExpenseByReceiptInputSchema = z.object({
+  receiptId: uuidSchema,
+});
+
+export const getExpenseByReceiptOutputSchema = z.object({
+  expenses: z.array(getExpenseOutputSchema),
+});
+
 /**
  * lookup_gifi_code
  */

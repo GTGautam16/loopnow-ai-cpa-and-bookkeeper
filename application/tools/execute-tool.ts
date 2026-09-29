@@ -9,11 +9,14 @@ export interface ToolExecutionOptions {
   approvalGranted?: boolean;
 }
 
-export async function executeTool(
-  toolName: RegisteredToolName,
+type ToolResult<T extends RegisteredToolName> =
+  Awaited<ReturnType<(typeof TOOL_REGISTRY)[T]["execute"]>>;
+
+export async function executeTool<T extends RegisteredToolName>(
+  toolName: T,
   input: unknown,
   options: ToolExecutionOptions = {},
-) {
+): Promise<ToolResult<T>> {
   const tool = TOOL_REGISTRY[toolName];
 
   if (!tool) {
@@ -22,10 +25,6 @@ export async function executeTool(
 
   const policy = getToolPolicy(toolName);
 
-  /*
-   * Approval-required tools cannot execute unless
-   * explicit approval has been provided.
-   */
   if (
     requiresApproval(toolName) &&
     options.approvalGranted !== true
@@ -35,19 +34,9 @@ export async function executeTool(
     );
   }
 
-  /*
-   * Deterministic tools are executed only through
-   * the registered application implementation.
-   *
-   * The LLM never supplies or replaces the calculation.
-   */
   if (policy === "deterministic") {
-    return tool.execute(input);
+    return tool.execute(input) as ToolResult<T>;
   }
 
-  /*
-   * Read and mutation tools also execute only through
-   * their registered application implementation.
-   */
-  return tool.execute(input);
+  return tool.execute(input) as ToolResult<T>;
 }

@@ -8,6 +8,10 @@ import {
   validateDocumentationOutputSchema,
 } from "./tool-contracts";
 
+import {
+  validateCRADocumentation,
+} from "@/domain/cra";
+
 import type { DocumentationResult } from "@/domain/cra/types";
 
 export async function validateDocumentation(
@@ -18,16 +22,15 @@ export async function validateDocumentation(
 
   const rows = await db
     .select({
-      id: receipts.id,
       receiptNumber: receipts.receiptNumber,
       vendorName: receipts.vendorName,
       receiptDate: receipts.receiptDate,
       subtotal: receipts.subtotal,
       gstAmount: receipts.gstAmount,
-      pstAmount: receipts.pstAmount,
       totalAmount: receipts.totalAmount,
       gstHstNumber: receipts.gstHstNumber,
       rawText: receipts.rawText,
+      imageUrl: receipts.imageUrl,
     })
     .from(receipts)
     .where(eq(receipts.id, parsedInput.receiptId))
@@ -41,22 +44,30 @@ export async function validateDocumentation(
     );
   }
 
-  const hasReceiptEvidence =
-    Boolean(receipt.rawText) ||
-    Boolean(receipt.receiptNumber);
+  if (!receipt.totalAmount) {
+    throw new Error(
+      `Receipt ${parsedInput.receiptId} does not have a total amount.`,
+    );
+  }
 
-  const result = {
-    receiptNumber: receipt.receiptNumber,
+  const result = validateCRADocumentation({
+    totalAmount: Number(receipt.totalAmount),
     vendorName: receipt.vendorName,
     receiptDate: receipt.receiptDate
       ? receipt.receiptDate.toISOString()
       : null,
-    subtotal: receipt.subtotal,
-    taxAmount: receipt.gstAmount,
-    totalAmount: receipt.totalAmount,
+    receiptNumber: receipt.receiptNumber,
+    subtotal: receipt.subtotal
+      ? Number(receipt.subtotal)
+      : null,
+    taxAmount: receipt.gstAmount
+      ? Number(receipt.gstAmount)
+      : null,
     gstHstNumber: receipt.gstHstNumber,
-    hasReceiptEvidence,
-  };
+    receiptEvidence:
+      Boolean(receipt.rawText) ||
+      Boolean(receipt.imageUrl),
+  });
 
   return validateDocumentationOutputSchema.parse(result);
 }

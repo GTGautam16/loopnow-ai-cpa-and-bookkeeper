@@ -11,9 +11,29 @@ export async function evaluateExpenseCompliance(
   const parsedInput =
     evaluateExpenseComplianceInputSchema.parse(input);
 
-  const result = await evaluateExpenseFromDatabase(
-    parsedInput.expenseId,
-  );
+  const evaluation =
+    await evaluateExpenseFromDatabase(
+      parsedInput.expenseId,
+    );
 
-  return evaluateExpenseComplianceOutputSchema.parse(result);
+  const result = {
+    status: evaluation.result.status,
+    reasonCode:
+      evaluation.result.reviewReasons.length > 0
+        ? evaluation.result.reviewReasons.join(" | ")
+        : `EXPENSE_COMPLIANCE_${evaluation.result.status.toUpperCase()}`,
+    explanation:
+      evaluation.result.reviewReasons.length > 0
+        ? evaluation.result.reviewReasons.join(" ")
+        : `Expense compliance evaluation completed with status "${evaluation.result.status}".`,
+    ruleVersion: evaluation.result.ruleVersion,
+    documentation: evaluation.result.documentation,
+    gstHstValidation: evaluation.result.gstHst,
+    itcCalculation: evaluation.result.itc,
+    mealsEligibility: evaluation.result.meals,
+  };
+
+  return evaluateExpenseComplianceOutputSchema.parse(
+    result,
+  );
 }

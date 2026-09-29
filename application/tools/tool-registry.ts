@@ -7,6 +7,7 @@ import { calculateItc } from "./calculate-itc";
 import { evaluateMeals } from "./evaluate-meals";
 import { evaluateExpenseCompliance } from "./evaluate-expense-compliance";
 import { requestExpenseReview } from "./request-expense-review";
+import { getExpenseByReceipt } from "./get-expense-by-receipt";
 
 export const TOOL_REGISTRY = {
   get_receipt: {
@@ -25,6 +26,16 @@ export const TOOL_REGISTRY = {
     mutatesData: false,
     requiresApproval: false,
     execute: getExpense,
+  },
+
+    get_expense_by_receipt: {
+    name: "get_expense_by_receipt",
+    description:
+      "Retrieve expenses associated with a receipt.",
+    riskLevel: "read",
+    mutatesData: false,
+    requiresApproval: false,
+    execute: getExpenseByReceipt,
   },
 
   lookup_gifi_code: {

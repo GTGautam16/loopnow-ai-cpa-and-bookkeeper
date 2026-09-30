@@ -1,5 +1,11 @@
-export type ProcessingStatus = "processed" | "pending" | "processing" | "review" | "error";
-export type ReceiptKind = "expense" | "deposit" | "security-test";
+export type ProcessingStatus =
+  | "processed"
+  | "pending"
+  | "processing"
+  | "review"
+  | "approved"
+  | "failed";
+  export type ReceiptKind = "expense" | "deposit" | "security-test";
 export type ApprovalState = "pending" | "approved" | "edited" | "rejected";
 
 export interface GIFI {

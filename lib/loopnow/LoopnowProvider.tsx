@@ -459,12 +459,38 @@ export function LoopnowProvider({
   }, [processing, selectedReceiptId]);
 
   const decideReceipt = useCallback(
-    (
-      decision:
-        | "approved"
-        | "edited"
-        | "rejected",
-    ) => {
+  async (
+    decision: "approved" | "edited" | "rejected",
+  ) => {
+    if (!selectedReceiptId) return;
+
+    // "edited" is not a database approval state yet.
+    // For now, route it to the review UI without approving/rejecting.
+    if (decision === "edited") {
+      setDetailsOpen(true);
+      return;
+    }
+
+    try {
+      setProcessing(true);
+
+      const response = await fetch("/api/reviews", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          receiptId: selectedReceiptId,
+          decision,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error ?? "Failed to process review.");
+      }
+
       setReceipts((current) =>
         current.map((receipt) =>
           receipt.id === selectedReceiptId
@@ -472,16 +498,21 @@ export function LoopnowProvider({
                 ...receipt,
                 approval: decision,
                 status:
-                  decision === "rejected"
-                    ? "error"
-                    : "processed",
+                  decision === "approved"
+                    ? "processed"
+                    : "error",
               }
             : receipt,
         ),
       );
-    },
-    [selectedReceiptId],
-  );
+    } catch (error) {
+      console.error("Human review failed:", error);
+    } finally {
+      setProcessing(false);
+    }
+  },
+  [selectedReceiptId, setDetailsOpen],
+);
 
   const value = useMemo(
     () => ({

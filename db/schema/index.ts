@@ -36,6 +36,7 @@ export const toolCallStatus = pgEnum("tool_call_status", [
 export const approvalStatus = pgEnum("approval_status", [
   "pending",
   "approved",
+  "edited",
   "rejected",
 ]);
 
